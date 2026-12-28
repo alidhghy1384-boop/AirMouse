@@ -1,0 +1,21 @@
+# پایتون
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+venv/
+
+# پایگاه داده (در زمان اجرا ساخته می‌شود؛ نسخه اولیه در ریپو هست)
+*.db-wal
+*.db-shm
+data/*.db
+
+# خروجی‌های حین اجرا
+data/drawings/*
+!data/drawings/.gitkeep
+data/custom_gestures/*
+!data/custom_gestures/.gitkeep
+
+# سیستمی
+.DS_Store
+*.log

@@ -1,0 +1,18 @@
+GESTURES_TABLE = """
+CREATE TABLE IF NOT EXISTS gestures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL
+)
+"""
+
+SENSOR_TABLE = """
+CREATE TABLE IF NOT EXISTS sensor_data (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    ax REAL, ay REAL, az REAL,
+    gx REAL, gy REAL, gz REAL,
+    shake REAL
+)
+"""

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>داشبورد ماوس هوایی</title>
+<style>
+  :root {
+    --ink: #0f1626;
+    --panel: #161f33;
+    --line: #26324b;
+    --text: #e8edf7;
+    --muted: #8d9ab3;
+    --amber: #f0b04a;
+    --teal: #43c6ac;
+    --rose: #f06a7d;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--text);
+    font-family: Vazirmatn, "Segoe UI", Tahoma, sans-serif;
+    line-height: 1.7;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 1.4rem; margin: 0; font-weight: 700; }
+  h2 { font-size: 1rem; margin: 0 0 14px; font-weight: 600; color: var(--muted); }
+  .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rose); }
+  .status.on .dot { background: var(--teal); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(67,198,172,.18); } }
+  @media (prefers-reduced-motion: reduce) { .status.on .dot { animation: none; } }
+
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 28px 0; }
+  .mode {
+    border: 1px solid var(--line); border-radius: 14px; padding: 22px 8px;
+    text-align: center; color: var(--muted); background: var(--panel);
+    transition: background .2s, color .2s, border-color .2s;
+  }
+  .mode b { display: block; font-size: 1.25rem; }
+  .mode small { font-size: .8rem; }
+  .mode.active { background: var(--amber); border-color: var(--amber); color: #2b1d00; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 16px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } .modes { grid-template-columns: repeat(2, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+
+  .bar { display: grid; grid-template-columns: 90px 1fr 48px; align-items: center; gap: 10px; margin-bottom: 12px; font-size: .92rem; }
+  .track { height: 10px; background: var(--ink); border-radius: 6px; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: var(--amber); border-radius: 6px; transition: width .4s; }
+  .num { text-align: left; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: grid; grid-template-columns: 76px 1fr auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; }
+  li:first-child { border-top: 0; }
+  li time { color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; text-align: right; }
+  li span.v { color: var(--amber); }
+  .empty { color: var(--muted); padding: 8px 0; }
+  .sensor { margin-top: 16px; }
+  .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .axis { background: var(--ink); border-radius: 10px; padding: 10px 12px; }
+  .axis small { color: var(--muted); display: block; font-size: .78rem; }
+  .axis b { font-variant-numeric: tabular-nums; font-size: 1.05rem; direction: ltr; display: inline-block; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>داشبورد ماوس هوایی</h1>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">در حال اتصال...</span></div>
+  </header>
+
+  <div class="modes" id="modes">
+    <div class="mode" data-m="MOVE"><b>حرکت</b><small>انگشت اشاره</small></div>
+    <div class="mode" data-m="SCROLL"><b>اسکرول</b><small>دو انگشت</small></div>
+    <div class="mode" data-m="DRAG"><b>درگ</b><small>مشت</small></div>
+    <div class="mode" data-m="IDLE"><b>بدون دست</b><small>در انتظار</small></div>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>تعداد کل ژست‌ها</h2>
+      <div id="bars"></div>
+    </section>
+    <section>
+      <h2>آخرین رویدادها</h2>
+      <ul id="rows"><li class="empty">هنوز داده‌ای ثبت نشده. برنامه main.py را اجرا کن.</li></ul>
+    </section>
+  </div>
+
+  <section class="sensor">
+    <h2>حسگر گوشی (شتاب‌سنج و ژیروسکوپ)</h2>
+    <div id="sensorBox"><div class="empty">داده حسگر نرسیده است. IP Webcam را روشن کن و main.py را اجرا کن.</div></div>
+  </section>
+</main>
+
+<script>
+  const LABELS = {
+    left_click: "کلیک چپ", right_click: "کلیک راست", drag_start: "شروع درگ", drag_end: "پایان درگ",
+    MOVE: "حرکت", SCROLL: "اسکرول", DRAG: "درگ", IDLE: "بدون دست"
+  };
+  const BARS = [["left_click", "کلیک چپ"], ["right_click", "کلیک راست"], ["drag_start", "درگ"], ["scroll", "اسکرول"]];
+
+  function ago(s) {
+    if (s < 60) return s + " ثانیه";
+    if (s < 3600) return Math.floor(s / 60) + " دقیقه";
+    return Math.floor(s / 3600) + " ساعت";
+  }
+
+  function render(d) {
+    document.querySelectorAll(".mode").forEach(el => el.classList.toggle("active", el.dataset.m === d.mode));
+
+    const st = document.getElementById("status");
+    const txt = document.getElementById("statusText");
+    if (d.age === null) { st.classList.remove("on"); txt.textContent = "هنوز داده‌ای نیست"; }
+    else if (d.age <= 10) { st.classList.add("on"); txt.textContent = "فعال"; }
+    else { st.classList.remove("on"); txt.textContent = "آخرین فعالیت " + ago(d.age) + " پیش"; }
+
+    const max = Math.max(1, ...BARS.map(b => d.counts[b[0]] || 0));
+    const bars = document.getElementById("bars");
+    bars.replaceChildren();
+    BARS.forEach(([key, label]) => {
+      const n = d.counts[key] || 0;
+      const row = document.createElement("div"); row.className = "bar";
+      const name = document.createElement("span"); name.textContent = label;
+      const track = document.createElement("div"); track.className = "track";
+      const fill = document.createElement("div"); fill.className = "fill"; fill.style.width = (n / max * 100) + "%";
+      track.append(fill);
+      const num = document.createElement("span"); num.className = "num"; num.textContent = n;
+      row.append(name, track, num); bars.append(row);
+    });
+
+    const ul = document.getElementById("rows");
+    ul.replaceChildren();
+    if (!d.rows.length) {
+      const li = document.createElement("li"); li.className = "empty";
+      li.textContent = "هنوز داده‌ای ثبت نشده. برنامه main.py را اجرا کن.";
+      ul.append(li); return;
+    }
+    d.rows.forEach(r => {
+      const li = document.createElement("li");
+      const t = document.createElement("time"); t.textContent = r.ts.slice(11);
+      const kind = document.createElement("span");
+      kind.textContent = r.kind === "mode" ? "حالت" : r.kind === "scroll" ? "اسکرول" : "رویداد";
+      const v = document.createElement("span"); v.className = "v";
+      v.textContent = r.kind === "scroll" ? r.value : (LABELS[r.value] || r.value);
+      li.append(t, kind, v); ul.append(li);
+    });
+  }
+
+  function renderSensor(sn) {
+    const box = document.getElementById("sensorBox");
+    box.replaceChildren();
+    if (!sn || sn.age > 5) {
+      const d = document.createElement("div"); d.className = "empty";
+      d.textContent = sn ? "حسگر قطع شده (آخرین داده " + ago(sn.age) + " پیش)" : "داده حسگر نرسیده است. IP Webcam را روشن کن و main.py را اجرا کن.";
+      box.append(d); return;
+    }
+    const axes = document.createElement("div"); axes.className = "axes";
+    [["شتاب X", sn.ax], ["شتاب Y", sn.ay], ["شتاب Z", sn.az],
+     ["چرخش X", sn.gx], ["چرخش Y", sn.gy], ["چرخش Z", sn.gz]].forEach(([n, v]) => {
+      const a = document.createElement("div"); a.className = "axis";
+      const sm = document.createElement("small"); sm.textContent = n;
+      const b = document.createElement("b"); b.textContent = v.toFixed(2);
+      a.append(sm, b); axes.append(a);
+    });
+    const row = document.createElement("div"); row.className = "bar";
+    const name = document.createElement("span"); name.textContent = "لرزش دست";
+    const track = document.createElement("div"); track.className = "track";
+    const fill = document.createElement("div"); fill.className = "fill";
+    fill.style.width = Math.min(100, sn.shake / 5 * 100) + "%";
+    track.append(fill);
+    const num = document.createElement("span"); num.className = "num"; num.textContent = sn.shake.toFixed(2);
+    row.append(name, track, num);
+    box.append(axes, row);
+  }
+
+  async function tick() {
+    try {
+      const res = await fetch("/api/gestures");
+      const d = await res.json();
+      render(d);
+      renderSensor(d.sensor);
+    } catch (e) {
+      const st = document.getElementById("status");
+      st.classList.remove("on");
+      document.getElementById("statusText").textContent = "سرور داشبورد در دسترس نیست";
+    }
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
+</body>
+</html>

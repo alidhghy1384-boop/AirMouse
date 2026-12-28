@@ -1,10 +1,16 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 import config
 import main as main_module
 from database.db import GestureLog
+
+
+@pytest.fixture(autouse=True)
+def disable_global_shortcuts(monkeypatch):
+    monkeypatch.setattr(config, "GLOBAL_SHORTCUTS_ENABLED", False)
 
 
 def _hand():
@@ -41,6 +47,7 @@ class _Tracker:
 class _Backend:
     FAILSAFE = True
     PAUSE = 1
+    calls = []
 
     def size(self):
         return (1000, 800)
@@ -73,7 +80,7 @@ class _Backend:
         pass
 
     def hotkey(self, *args):
-        pass
+        self.calls.append(args)
 
 
 class _Mouse:
@@ -126,5 +133,38 @@ def test_main_calibration_flow_with_fakes(monkeypatch, tmp_path):
     try:
         profile = log.get_profile("calibrated")
         assert profile and profile["settings"]["calibration"]["transform"]
+    finally:
+        log.close()
+
+
+def test_main_consumes_dashboard_shortcut_command(monkeypatch, tmp_path):
+    path = tmp_path / "command-main.db"
+    log = GestureLog(path)
+    log.enqueue_command("copy")
+    log.close()
+    _Backend.calls = []
+
+    monkeypatch.setattr(main_module, "Camera", _Camera)
+    monkeypatch.setattr(main_module, "HandTracker", _Tracker)
+    monkeypatch.setattr(main_module, "MouseController", _Mouse)
+    monkeypatch.setattr(main_module, "MqttPublisher", _Link)
+    monkeypatch.setattr(main_module, "GestureLog", lambda: GestureLog(path))
+    monkeypatch.setattr(main_module.cv2, "imshow", lambda *args: None)
+    monkeypatch.setattr(main_module.cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(main_module.cv2, "waitKey", lambda *args: config.EXIT_KEY)
+    monkeypatch.setattr(config, "CAMERA_TRANSPORT", "http")
+    monkeypatch.setattr(config, "SENSOR_SOURCE", "none")
+    monkeypatch.setattr(config, "PROFILE", "command-test")
+    monkeypatch.setattr(config, "NEON_CURSOR_ENABLED", False)
+    monkeypatch.setattr(config, "AIR_DRAW_ENABLED", False)
+
+    main_module.main()
+
+    assert ("ctrl", "c") in _Backend.calls
+    log = GestureLog(path)
+    try:
+        command = log.recent_commands()[0]
+        assert command["action"] == "copy"
+        assert command["status"] == "done"
     finally:
         log.close()

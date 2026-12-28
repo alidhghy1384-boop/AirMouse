@@ -1,7 +1,11 @@
-"""تشخیص ژست از لندمارک‌های دست MediaPipe.
+"""تشخیص پایدار ژست‌های دست از لندمارک‌های MediaPipe.
 
-حالت‌ها: MOVE (حرکت/کلیک)، DRAG (مشت)، SCROLL (دو انگشت).
-ویژگی‌های افزوده: پایدارسازی حالت، دابل‌کلیک، اسکرول افقی و اطلاعات نیشگون.
+برخلاف روش قدیم که فقط فاصله از مچ را می‌سنجید، اینجا زاویه‌ی مفصل میانی
+هر انگشت هم بررسی می‌شود. بنابراین چرخیدن دست یا قرار گرفتن کف دست در جهت‌های
+مختلف، باز/بسته بودن انگشت را به‌درستی تغییر نمی‌دهد.
+
+حالت‌ها: MOVE، DRAG (مشت)، SCROLL (دو انگشت)، PINCH_LEFT و PINCH_RIGHT.
+کلیک نیشگون هنگام **رها شدن** نیشگون ارسال می‌شود تا نیشگون‌های گذرا کلیک نسازند.
 """
 import math
 import time
@@ -9,18 +13,56 @@ import time
 import config
 
 
+def _points(hand):
+    points = hand.landmark if hasattr(hand, "landmark") else hand
+    if len(points) < 21:
+        raise ValueError("برای تشخیص ژست حداقل ۲۱ لندمارک لازم است")
+    return points
+
+
 def _dist(points, a, b):
     return math.hypot(points[a].x - points[b].x, points[a].y - points[b].y)
 
 
+def _angle(a, b, c):
+    """زاویه‌ی abc به درجه؛ از z در صورت موجود بودن استفاده می‌کند."""
+    first = (
+        a.x - b.x, a.y - b.y, getattr(a, "z", 0.0) - getattr(b, "z", 0.0)
+    )
+    second = (
+        c.x - b.x, c.y - b.y, getattr(c, "z", 0.0) - getattr(b, "z", 0.0)
+    )
+    denominator = math.hypot(*first) * math.hypot(*second)
+    if denominator < 1e-12:
+        return None
+    cosine = sum(x * y for x, y in zip(first, second)) / denominator
+    return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+
+
 def _up(points, tip, pip):
+    """سازگاری با API قدیمی؛ برای ژست اصلی از زاویه استفاده می‌شود."""
     return _dist(points, tip, 0) > _dist(points, pip, 0)
+
+
+def _finger_extended(points, mcp, pip, tip):
+    angle = _angle(points[mcp], points[pip], points[tip])
+    if angle is not None:
+        return angle >= config.FINGER_STRAIGHT_ANGLE
+    # در داده‌های بسیار فشرده/مصنوع که زاویه تعریف نمی‌شود، fallback قدیم.
+    return _dist(points, tip, 0) > _dist(points, pip, 0) * 1.08
+
+
+def _thumb_extended(points):
+    angle = _angle(points[1], points[2], points[4])
+    if angle is not None:
+        return angle >= 120
+    return _dist(points, 4, 0) > _dist(points, 2, 0) * 1.08
 
 
 class GestureDetector:
     def __init__(self):
-        self.left_down = False
-        self.right_down = False
+        self.left_down = False       # نیشگون چپ در حال نگه‌داشته‌شدن
+        self.right_down = False      # نیشگون راست در حال نگه‌داشته‌شدن
         self.dragging = False
         self.prev_y = None
         self.prev_x = None
@@ -41,14 +83,26 @@ class GestureDetector:
         if elapsed * 1000 >= config.DOUBLE_CLICK_MS:
             self._flush_pending(events)
 
+    def _register_left_click(self, events):
+        """کلیک تک/دابل را پس از رها شدن نیشگون ثبت می‌کند."""
+        now = time.monotonic()
+        if self._pending_left_click is not None:
+            elapsed_ms = (now - self._pending_left_click) * 1000
+            if elapsed_ms < config.DOUBLE_CLICK_MS:
+                events.append("double_click")
+                self._pending_left_click = None
+                return
+            self._flush_pending(events)
+        self._pending_left_click = now
+
     def flush(self):
-        """کلیک معلق را هنگام خروج یا قطعی دست فوری انجام می‌دهد."""
+        """کلیک معلق را هنگام خروج فوری انجام می‌دهد."""
         events = []
         self._flush_pending(events)
         return events
 
     def lost(self):
-        """وقتی دست از تصویر خارج شد؛ درگ را ایمن رها می‌کند."""
+        """قطع دست؛ درگ را ایمن رها می‌کند و کلیک ناقص نمی‌سازد."""
         events = []
         self._flush_pending(events)
         if self.dragging:
@@ -62,6 +116,12 @@ class GestureDetector:
 
     def cancel_pending_click(self):
         self._pending_left_click = None
+
+    def cancel_for_shortcut(self):
+        """قبل از hotkey، درگ باز را آزاد و حالت ژست را ریست می‌کند."""
+        events = ["drag_end"] if self.dragging else []
+        self.reset()
+        return events
 
     def reset(self):
         """بازنشانی حالت بدون تولید رویداد؛ برای تغییر حالت‌های مدیریتی."""
@@ -84,27 +144,74 @@ class GestureDetector:
                 self.mode, self._cand_n = raw, 0
         return self.mode
 
-    def detect(self, hand):
-        points = hand.landmark
-        size = _dist(points, 0, 9) or 1e-6
-        idx = _up(points, 8, 6)
-        mid = _up(points, 12, 10)
-        ring = _up(points, 16, 14)
-        pinky = _up(points, 20, 18)
+    def _classify(self, points):
+        size = max(_dist(points, 0, 9), _dist(points, 0, 5), 1e-6)
+        left_pinch_distance = _dist(points, 4, 8) / size
+        right_pinch_distance = _dist(points, 4, 12) / size
+        # در مشت، نوک شست ممکن است به نوک اشاره نزدیک شود؛ reach از مچ
+        # کمک می‌کند آن حالت به‌عنوان نیشگون کلیک نشود.
+        index_reach = _dist(points, 8, 0) / size
+        middle_reach = _dist(points, 12, 0) / size
+        left_pinch = (
+            left_pinch_distance < config.CLICK_THRESHOLD
+            and index_reach >= config.PINCH_MIN_REACH
+        )
+        right_pinch = (
+            not left_pinch and right_pinch_distance < config.CLICK_THRESHOLD
+            and middle_reach >= config.PINCH_MIN_REACH
+        )
 
-        if not (idx or mid or ring or pinky):
+        fingers = {
+            "thumb": _thumb_extended(points),
+            "index": _finger_extended(points, 5, 6, 8),
+            "middle": _finger_extended(points, 9, 10, 12),
+            "ring": _finger_extended(points, 13, 14, 16),
+            "pinky": _finger_extended(points, 17, 18, 20),
+        }
+        if left_pinch:
+            raw = "PINCH_LEFT"
+        elif right_pinch:
+            raw = "PINCH_RIGHT"
+        elif not any(fingers[name] for name in ("index", "middle", "ring", "pinky")):
             raw = "DRAG"
-        elif idx and mid and not ring and not pinky:
+        elif (
+            fingers["index"] and fingers["middle"]
+            and not fingers["ring"] and not fingers["pinky"]
+        ):
             raw = "SCROLL"
         else:
             raw = "MOVE"
+        return raw, fingers, size, left_pinch_distance, left_pinch or right_pinch
+
+    def detect(self, hand):
+        points = _points(hand)
+        raw, fingers, size, pinch_dist, pinch = self._classify(points)
         mode = self._stable(raw)
 
         events, scroll, scroll_x = [], 0, 0
         self._expire_pending(events)
-        if (mode != "MOVE" or raw != "MOVE") and self._pending_left_click is not None:
-            # تغییر حالت قبل از timeout، کلیک معلق را به تأخیر نمی‌اندازد.
+        # رها شدن نیشگون، نه ورود به آن، رویداد کلیک را تولید می‌کند.
+        if self.left_down and mode != "PINCH_LEFT":
+            self.left_down = False
+            self._register_left_click(events)
+        if self.right_down and mode != "PINCH_RIGHT":
+            self.right_down = False
             self._flush_pending(events)
+            events.append("right_click")
+        if mode == "PINCH_LEFT":
+            self.left_down = True
+        elif mode != "PINCH_LEFT":
+            self.left_down = False
+        if mode == "PINCH_RIGHT":
+            self.right_down = True
+        elif mode != "PINCH_RIGHT":
+            self.right_down = False
+
+        # اگر کلیک معلق همزمان با ورود به درگ/اسکرول آزاد شود، ابتدا کلیک
+        # ثبت می‌شود؛ بین دو نیشگون در حالت MOVE برای دابل‌کلیک نگه می‌ماند.
+        if mode in ("DRAG", "SCROLL"):
+            self._flush_pending(events)
+
         if mode == "DRAG" and not self.dragging:
             events.append("drag_start")
         elif mode != "DRAG" and self.dragging:
@@ -126,33 +233,9 @@ class GestureDetector:
         else:
             self.prev_y = self.prev_x = None
 
-        if mode == "MOVE" and raw == "MOVE":
-            left = _dist(points, 4, 8) / size < config.CLICK_THRESHOLD
-            if left and not self.left_down:
-                now = time.monotonic()
-                if (
-                    self._pending_left_click is not None
-                    and (now - self._pending_left_click) * 1000 < config.DOUBLE_CLICK_MS
-                ):
-                    # کلیک اول هنوز اجرا نشده؛ حالا فقط دابل‌کلیک اجرا می‌شود.
-                    events.append("double_click")
-                    self._pending_left_click = None
-                else:
-                    self._expire_pending(events)
-                    self._pending_left_click = now
-            self.left_down = left
-
-            right = _dist(points, 4, 12) / size < config.CLICK_THRESHOLD
-            if right and not self.right_down:
-                events.append("right_click")
-            self.right_down = right
-        else:
-            self.left_down = self.right_down = False
-
         pointer_index = config.POINTER_LANDMARK
         if not 0 <= pointer_index < len(points):
             pointer_index = 8
-        pinch_dist = _dist(points, 4, 8) / size
         return {
             "mode": mode,
             "raw_mode": raw,
@@ -160,10 +243,9 @@ class GestureDetector:
             "events": events,
             "scroll": scroll,
             "scroll_x": scroll_x,
-            "pinch": raw == "MOVE" and pinch_dist < config.PINCH_THRESHOLD,
+            "pinch": pinch,
             "pinch_dist": pinch_dist,
             "hand_size": size,
-            "fingers": {
-                "index": idx, "middle": mid, "ring": ring, "pinky": pinky,
-            },
+            "handedness": getattr(hand, "handedness", "Unknown"),
+            "fingers": fingers,
         }

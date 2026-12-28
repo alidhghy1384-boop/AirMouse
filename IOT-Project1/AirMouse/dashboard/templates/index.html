@@ -68,6 +68,17 @@
   #sensorChart { width: 100%; height: 260px; display: block; background: var(--ink); border-radius: 10px; }
   .chart-legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: .85rem; }
   .chart-legend i { display: inline-block; width: 18px; height: 3px; margin-left: 6px; vertical-align: middle; }
+
+  .command-section { margin-top: 16px; }
+  .command-help { color: var(--muted); font-size: .85rem; margin: 0 0 12px; }
+  .commands { display: flex; flex-wrap: wrap; gap: 8px; }
+  .command {
+    border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px;
+    background: var(--ink); color: var(--text); cursor: pointer; font: inherit;
+  }
+  .command:hover, .command:focus { border-color: var(--teal); outline: none; }
+  .command:disabled { opacity: .55; cursor: wait; }
+  #commandStatus { min-height: 1.7em; margin-top: 10px; color: var(--teal); font-size: .85rem; }
 </style>
 </head>
 <body>
@@ -83,6 +94,27 @@
     <div class="mode" data-m="DRAG"><b>درگ</b><small>مشت</small></div>
     <div class="mode" data-m="IDLE"><b>بدون دست</b><small>در انتظار</small></div>
   </div>
+
+  <section class="command-section">
+    <h2>میانبرهای دکمه‌ای (بدون ژست)</h2>
+    <p class="command-help">برنامه main.py باید در حال اجرا باشد. این دکمه‌ها از صف SQLite استفاده می‌کنند و به فوکوس پنجره دوربین وابسته نیستند.</p>
+    <div class="commands" id="commands">
+      <button class="command" data-action="copy">کپی</button>
+      <button class="command" data-action="paste">پیست</button>
+      <button class="command" data-action="cut">کات</button>
+      <button class="command" data-action="undo">واگرد</button>
+      <button class="command" data-action="redo">ازنو</button>
+      <button class="command" data-action="save">ذخیره</button>
+      <button class="command" data-action="left_click">کلیک چپ</button>
+      <button class="command" data-action="right_click">کلیک راست</button>
+      <button class="command" data-action="double_click">دابل‌کلیک</button>
+      <button class="command" data-action="calibration">کالیبراسیون</button>
+      <button class="command" data-action="neon">نشانگر نئونی</button>
+      <button class="command" data-action="air_draw">نقاشی در هوا</button>
+      <button class="command" data-action="clear_draw">پاک‌کردن نقاشی</button>
+    </div>
+    <div id="commandStatus" role="status" aria-live="polite"></div>
+  </section>
 
   <div class="grid">
     <section>
@@ -247,6 +279,59 @@
     });
   }
 
+  const COMMAND_LABELS = {
+    copy: "کپی", paste: "پیست", cut: "کات", undo: "واگرد", redo: "ازنو", save: "ذخیره",
+    left_click: "کلیک چپ", right_click: "کلیک راست", double_click: "دابل‌کلیک",
+    calibration: "کالیبراسیون", neon: "نشانگر نئونی", air_draw: "نقاشی در هوا",
+    clear_draw: "پاک‌کردن نقاشی"
+  };
+
+  async function sendCommand(action, button) {
+    const status = document.getElementById("commandStatus");
+    button.disabled = true;
+    status.textContent = "در حال ارسال دستور...";
+    try {
+      const res = await fetch("/api/commands", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: action})
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "ارسال دستور ناموفق بود");
+      status.textContent = (COMMAND_LABELS[action] || action) + " در صف قرار گرفت؛ برنامه اصلی آن را اجرا می‌کند.";
+      await loadCommands();
+    } catch (error) {
+      status.textContent = "خطا: " + error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function loadCommands() {
+    try {
+      const res = await fetch("/api/commands");
+      if (!res.ok) return;
+      const data = await res.json();
+      const latest = (data.items || [])[0];
+      const status = document.getElementById("commandStatus");
+      if (latest && latest.status === "pending") {
+        status.textContent = "دستور در انتظار اجرای برنامه main.py است.";
+      } else if (latest && latest.status === "processing") {
+        status.textContent = "برنامه main.py در حال اجرای " + (COMMAND_LABELS[latest.action] || latest.action) + " است.";
+      } else if (latest && latest.status === "done") {
+        status.textContent = "انجام شد: " + (COMMAND_LABELS[latest.action] || latest.action);
+      } else if (latest && latest.status === "failed") {
+        status.textContent = "اجرا نشد: " + ((latest.result && latest.result.error) || latest.action);
+      }
+    } catch (error) {
+      // خطای شبکه نباید نمودار و تاریخچه را از کار بیندازد.
+    }
+  }
+
+  document.querySelectorAll(".command").forEach(button => {
+    button.addEventListener("click", () => sendCommand(button.dataset.action, button));
+  });
+
   async function tick() {
     try {
       const res = await fetch("/api/gestures");
@@ -261,7 +346,8 @@
     }
   }
   tick();
-  setInterval(tick, {{ refresh_ms }});
+  loadCommands();
+  setInterval(() => { tick(); loadCommands(); }, {{ refresh_ms }});
 </script>
 </body>
 </html>

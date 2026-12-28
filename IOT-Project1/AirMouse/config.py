@@ -26,11 +26,22 @@ CAMERA_TRANSPORT = os.environ.get("AIRMOUSE_CAMERA_TRANSPORT", "http").lower()
 FRAME_W, FRAME_H = 640, 480
 MARGIN_RATIO = 0.15          # حاشیه کادر صورتی
 FRAME_TIMEOUT = 1.0          # اگر فریم تازه‌تر از این (ثانیه) نرسد، دوربین قطع است
+HAND_MODEL_COMPLEXITY = int(os.environ.get("AIRMOUSE_HAND_MODEL", "1"))
+HAND_MIN_DETECTION_CONFIDENCE = float(
+    os.environ.get("AIRMOUSE_HAND_DETECTION_CONFIDENCE", "0.5")
+)
+HAND_MIN_TRACKING_CONFIDENCE = float(
+    os.environ.get("AIRMOUSE_HAND_TRACKING_CONFIDENCE", "0.5")
+)
 
 # ---------- ماوس و ژست‌ها ----------
 SMOOTHING = 5                # برای سازگاری با نسخه قدیمی؛ فیلتر Kalman پیش‌فرض است
-CLICK_THRESHOLD = 0.25       # آستانه کلیک
-PINCH_THRESHOLD = 0.35       # آستانه نیشگون (شست + اشاره)
+CLICK_THRESHOLD = 0.25       # آستانه نیشگون شست با انگشت
+PINCH_THRESHOLD = 0.35       # آستانه‌ی سازگار با نسخه‌ی قدیمی
+PINCH_MIN_REACH = float(os.environ.get("AIRMOUSE_PINCH_MIN_REACH", "0.9"))
+FINGER_STRAIGHT_ANGLE = float(
+    os.environ.get("AIRMOUSE_FINGER_STRAIGHT_ANGLE", "145")
+)
 MODE_STABLE_FRAMES = 3       # یک حالت باید چند فریم پشت‌سرهم دیده شود
 DOUBLE_CLICK_MS = int(os.environ.get("AIRMOUSE_DOUBLE_CLICK_MS", "350"))
 SCROLL_SPEED = 1500          # بیشتر = اسکرول سریع‌تر
@@ -74,6 +85,11 @@ KEY_CALIBRATION_CAPTURE = 32 # Space: ثبت نقطه‌ی مرجع
 KEY_NEON = ord("n")          # روشن/خاموش کردن نشانگر نئونی
 KEY_AIR_DRAW = ord("d")      # روشن/خاموش کردن نقاشی در هوا
 KEY_CLEAR_DRAW = ord("r")    # پاک کردن مسیرهای نقاشی
+# میانبرهای سراسری روی ویندوز پیش‌فرض فعال‌اند؛ با 0 خاموش می‌شوند.
+GLOBAL_SHORTCUTS_ENABLED = _env_bool(
+    "AIRMOUSE_GLOBAL_SHORTCUTS", os.name == "nt"
+)
+GLOBAL_SHORTCUT_POLL_INTERVAL = 0.02
 
 # ---------- MQTT (ارتباط گوشی ⇄ کامپیوتر) ----------
 MQTT_BROKER = os.environ.get("AIRMOUSE_MQTT_BROKER", "127.0.0.1")
@@ -96,6 +112,18 @@ DRAWINGS_DIR = DATA_DIR / "drawings"
 DASHBOARD_HOST = os.environ.get("AIRMOUSE_DASHBOARD_HOST", "0.0.0.0")
 DASHBOARD_PORT = int(os.environ.get("AIRMOUSE_DASHBOARD_PORT", "5000"))
 DASHBOARD_REFRESH = float(os.environ.get("AIRMOUSE_DASHBOARD_REFRESH", "1.0"))
+# دکمه‌های داشبورد از طریق صف SQLite به برنامه‌ی اصلی دستور می‌دهند.
+# این روش به ژست دست و فوکوس پنجره‌ی OpenCV وابسته نیست.
+DASHBOARD_COMMANDS_ENABLED = _env_bool("AIRMOUSE_DASHBOARD_COMMANDS", True)
+# به‌صورت پیش‌فرض فقط از همین کامپیوتر اجازه‌ی ارسال فرمان داده می‌شود.
+DASHBOARD_COMMANDS_ALLOW_REMOTE = _env_bool(
+    "AIRMOUSE_DASHBOARD_COMMANDS_REMOTE", False
+)
+COMMAND_ACTIONS = (
+    "copy", "paste", "cut", "undo", "redo", "save",
+    "left_click", "right_click", "double_click",
+    "calibration", "neon", "air_draw", "clear_draw",
+)
 
 for _directory in (DATA_DIR, CUSTOM_GESTURES_DIR, DRAWINGS_DIR):
     _directory.mkdir(parents=True, exist_ok=True)

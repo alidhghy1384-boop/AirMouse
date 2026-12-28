@@ -10,6 +10,7 @@ from core.calibration import CalibrationSession
 from core.camera import Camera
 from core.gestures import GestureDetector
 from core.gesture_learning import CustomGestureRecognizer
+from core.global_shortcuts import GlobalShortcutController
 from core.hand_tracker import HandTracker
 from core.mouse_control import MouseController
 from core.profiles import ProfileManager
@@ -74,7 +75,7 @@ def _draw_calibration(frame, session):
 def main():
     cam = tracker = mouse = link = log = phone = None
     profile_manager = recognizer = air_drawer = neon = None
-    calibrator = calibration = None
+    calibrator = calibration = shortcuts = global_shortcuts = None
     gestures = GestureDetector()
     fusion = SensorFusion()
     mode = "IDLE"
@@ -141,7 +142,7 @@ def main():
             elif key == config.KEY_CALIBRATION_CAPTURE and calibration.active:
                 if info is None:
                     note("calibration", "hand_required")
-                    return
+                    return False
                 result = calibration.capture(info["pointer"])
                 if result["complete"]:
                     save_calibration()
@@ -158,8 +159,39 @@ def main():
             elif key == config.KEY_CLEAR_DRAW and air_drawer is not None:
                 air_drawer.clear()
                 note("drawing", "cleared")
+            return True
         except Exception:
             logger.exception("خطا در پردازش کلید میانبر")
+            return False
+
+    def handle_command(command):
+        """اجرای فرمان دکمه‌های داشبورد بدون وابستگی به کیبورد/ژست."""
+        action = command.get("action")
+        try:
+            if action in ShortcutController.ACTIONS:
+                if shortcuts is None or not shortcuts.execute(action):
+                    raise RuntimeError(f"keyboard backend unavailable: {action}")
+                note("shortcut", action)
+            elif action in ("left_click", "right_click", "double_click"):
+                do_event(action)
+            elif action in ("calibration", "neon", "air_draw", "clear_draw"):
+                key = {
+                    "calibration": config.KEY_CALIBRATION,
+                    "neon": config.KEY_NEON,
+                    "air_draw": config.KEY_AIR_DRAW,
+                    "clear_draw": config.KEY_CLEAR_DRAW,
+                }[action]
+                if not handle_key(key, None):
+                    raise RuntimeError(f"could not execute: {action}")
+            else:
+                raise ValueError(f"unknown command action: {action}")
+            note("command", action)
+            if log is not None:
+                log.complete_command(command["id"], {"action": action})
+        except Exception as exc:
+            logger.exception("خطا در اجرای فرمان داشبورد")
+            if log is not None:
+                log.complete_command(command["id"], error=str(exc))
 
     try:
         if config.CAMERA_TRANSPORT == "mqtt":
@@ -175,6 +207,7 @@ def main():
         if link is None:
             link = MqttPublisher()
         log = GestureLog()
+        log.recover_commands()
         profile_manager = ProfileManager(db=log)
         calibrator = profile_manager.load_calibrator(config.PROFILE)
         calibration = CalibrationSession(calibrator)
@@ -185,12 +218,18 @@ def main():
         )
         recognizer = CustomGestureRecognizer(db=log)
         shortcuts = ShortcutController(backend=mouse.backend)
+        global_shortcuts = GlobalShortcutController(shortcuts)
+        global_shortcuts.start()
         phone = _make_sensor_source(link, fusion)
         if phone is not None and hasattr(phone, "start"):
             phone.start()
         note("profile", config.PROFILE)
 
         while True:
+            command = log.claim_command() if log is not None else None
+            if command is not None:
+                handle_command(command)
+
             frame = cam.read()
             current_info = None
             display_pointer = None
@@ -243,19 +282,38 @@ def main():
                         display_pointer = pointer
 
                     custom_match = None
+                    custom_active = False
                     if recognizer is not None and recognizer.has_gestures:
                         custom_match = recognizer.update(hand)
+                        custom_active = recognizer.active
                     if custom_match is not None:
-                        gestures.cancel_pending_click()
+                        # hotkey نباید با دکمه‌ی ماوس گیر‌کرده یا کلیک معلق تداخل کند.
+                        for event in gestures.cancel_for_shortcut():
+                            do_event(event)
                         try:
-                            shortcuts.execute(custom_match["action"])
+                            if not shortcuts.execute(custom_match["action"]):
+                                raise RuntimeError("keyboard backend unavailable")
                         except Exception:
                             logger.exception("خطا در اجرای میانبر سفارشی")
                         note("shortcut", custom_match["name"])
+                    elif custom_active:
+                        # رویدادهای معمولی در حالی که ژست سفارشی نگه داشته شده
+                        # تولید/اجرا نشوند؛ reset از درگ پنهان جلوگیری می‌کند.
+                        gestures.reset()
 
-                    if info["mode"] != "SCROLL":
+                    if custom_match is not None or custom_active:
+                        if mode != "MOVE":
+                            flush_scroll(force=True)
+                            mode = "MOVE"
+                            note("mode", mode)
+
+                    if (
+                        not custom_match and not custom_active
+                        and info["mode"] not in ("SCROLL", "PINCH_LEFT", "PINCH_RIGHT")
+                    ):
+                        # در نیشگون/ژست سفارشی نشانگر ثابت می‌ماند.
                         mouse.move(*pointer)
-                    if custom_match is None:
+                    if custom_match is None and not custom_active:
                         for event in info["events"]:
                             do_event(event)
                         if info["scroll"]:
@@ -283,8 +341,33 @@ def main():
                     cv2.putText(frame, "PINCH", (10, 65), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.6, (0, 200, 255), 2)
 
+            if hand is not None:
+                handedness = getattr(hand, "handedness", "Unknown")
+                score = float(getattr(hand, "score", 0.0) or 0.0)
+                cv2.putText(
+                    frame, f"HAND {handedness} {score:.2f}", (10, 100),
+                    cv2.FONT_HERSHEY_SIMPLEX, .45, (180, 220, 255), 1,
+                )
+                fingers = (current_info or {}).get("fingers")
+                if fingers:
+                    state = " ".join(
+                        f"{name[0].upper()}={int(fingers[name])}"
+                        for name in ("thumb", "index", "middle", "ring", "pinky")
+                    )
+                    cv2.putText(
+                        frame, state, (10, 125), cv2.FONT_HERSHEY_SIMPLEX,
+                        .45, (220, 220, 220), 1,
+                    )
+            else:
+                cv2.putText(
+                    frame, "NO HAND - move hand into frame", (10, 100),
+                    cv2.FONT_HERSHEY_SIMPLEX, .5, (200, 200, 200), 1,
+                )
+
             cv2.imshow(config.WINDOW_NAME, frame)
-            key = cv2.waitKey(1) & 0xFF
+            # waitKey کوتاه ممکن است رویداد کیبورد را از دست بدهد؛ ۳۰ms
+            # فوکوس/کلیدهای مدیریتی را قابل اعتمادتر می‌کند.
+            key = cv2.waitKey(30) & 0xFF
             if key == config.EXIT_KEY:
                 break
             handle_key(key, current_info)
@@ -292,6 +375,11 @@ def main():
         logger.exception("خطای برنامه اصلی")
         raise
     finally:
+        if global_shortcuts is not None:
+            try:
+                global_shortcuts.stop()
+            except Exception:
+                logger.exception("خطا در توقف میانبرهای سراسری")
         # حتی اگر خطا رخ دهد، دکمه ماوس گیر نکند و منابع آزاد شوند.
         try:
             release_hand()

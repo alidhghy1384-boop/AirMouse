@@ -319,6 +319,101 @@ class GestureLog:
     def custom_gesture_records(self):
         return [self.get_custom_gesture(name) for name in self.list_custom_gestures()]
 
+    # ------------------------------------------------------- فرمان‌های داشبورد
+    @staticmethod
+    def _command_dict(row):
+        if row is None:
+            return None
+        return {
+            "id": row[0],
+            "action": row[1],
+            "status": row[2],
+            "created_at": row[3],
+            "processed_at": row[4],
+            "result": _json_load(row[5], row[5]),
+        }
+
+    def enqueue_command(self, action):
+        action = str(action).strip().lower()
+        if not action:
+            raise ValueError("نام فرمان خالی است")
+        with self._lock:
+            cursor = self.conn.execute(
+                "INSERT INTO commands (action, status, created_at) VALUES (?, 'pending', ?)",
+                (action, _now()),
+            )
+            self.conn.commit()
+            command_id = cursor.lastrowid
+        return self.get_command(command_id)
+
+    def get_command(self, command_id):
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT id, action, status, created_at, processed_at, result "
+                "FROM commands WHERE id=?",
+                (int(command_id),),
+            ).fetchone()
+        return self._command_dict(row)
+
+    def recent_commands(self, limit=10):
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT id, action, status, created_at, processed_at, result "
+                "FROM commands ORDER BY id DESC LIMIT ?",
+                (max(0, int(limit)),),
+            ).fetchall()
+        return [self._command_dict(row) for row in rows]
+
+    def claim_command(self):
+        """اولین فرمان pending را اتمیک به processing تغییر می‌دهد."""
+        with self._lock:
+            # BEGIN IMMEDIATE جلوی دو برنامه‌ی اصلی را برای claim هم‌زمان می‌گیرد.
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self.conn.execute(
+                    "SELECT id, action, status, created_at, processed_at, result "
+                    "FROM commands WHERE status='pending' ORDER BY id LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    self.conn.commit()
+                    return None
+                command_id = row[0]
+                cursor = self.conn.execute(
+                    "UPDATE commands SET status='processing', processed_at=? "
+                    "WHERE id=? AND status='pending'",
+                    (_now(), command_id),
+                )
+                if cursor.rowcount != 1:
+                    self.conn.rollback()
+                    return None
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return self.get_command(command_id)
+
+    def complete_command(self, command_id, result=None, error=None):
+        status = "failed" if error else "done"
+        payload = {"error": str(error)} if error else {"result": result}
+        with self._lock:
+            cursor = self.conn.execute(
+                "UPDATE commands SET status=?, processed_at=?, result=? "
+                "WHERE id=? AND status='processing'",
+                (status, _now(), _json_dump(payload), int(command_id)),
+            )
+            self.conn.commit()
+            return cursor.rowcount > 0
+
+    def recover_commands(self):
+        """بعد از restart، فرمان‌های نیمه‌اجرا را دوباره قابل اجرا می‌کند."""
+        with self._lock:
+            cursor = self.conn.execute(
+                "UPDATE commands SET status='pending', processed_at=NULL, result=NULL "
+                "WHERE status='processing'"
+            )
+            self.conn.commit()
+            return cursor.rowcount
+
     # ---------------------------------------------------------------- نقاشی
     def add_drawing(self, points, profile="default"):
         with self._lock:

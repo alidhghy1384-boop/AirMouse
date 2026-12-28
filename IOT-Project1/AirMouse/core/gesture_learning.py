@@ -143,6 +143,11 @@ class CustomGestureRecognizer:
     def has_gestures(self):
         return any(payload["samples"] for payload in self.payloads.values())
 
+    @property
+    def active(self):
+        """آیا همان ژست همچنان نگه داشته شده است (برای جلوگیری از کلیک‌های اضافی)."""
+        return self._active is not None
+
     def reload(self):
         with self._lock:
             self.payloads = {}

@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import config
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 from database.db import GestureLog
 
@@ -71,6 +71,37 @@ def drawings():
         return jsonify({"items": log.recent_drawings(limit=20)})
     finally:
         log.close()
+
+
+@app.route("/api/commands", methods=["GET", "POST"])
+def commands():
+    """صف میانبرهای دکمه‌ای؛ POST فقط برای actions از پیش تعریف‌شده."""
+    if not config.DASHBOARD_COMMANDS_ENABLED:
+        return jsonify({"error": "command buttons are disabled"}), 404
+    if (
+        request.method == "POST"
+        and not config.DASHBOARD_COMMANDS_ALLOW_REMOTE
+        and request.remote_addr not in ("127.0.0.1", "::1")
+    ):
+        return jsonify({"error": "commands are local-only"}), 403
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        action = payload.get("action")
+        if action not in config.COMMAND_ACTIONS:
+            return jsonify({"error": "unknown command action"}), 400
+        log = GestureLog()
+        try:
+            command = log.enqueue_command(action)
+        finally:
+            log.close()
+        return jsonify({"command": command}), 202
+
+    log = GestureLog()
+    try:
+        items = log.recent_commands(limit=10)
+    finally:
+        log.close()
+    return jsonify({"items": items})
 
 
 @app.route("/api/health")

@@ -63,6 +63,19 @@ CREATE TABLE IF NOT EXISTS events_log (
 )
 """
 
+# صف فرمان‌های داشبورد. برنامه‌ی اصلی و Flask از دو اتصال SQLite استفاده
+# می‌کنند؛ claim_command اتمیک، دستور را فقط یک‌بار اجرا می‌کند.
+COMMANDS_TABLE = """
+CREATE TABLE IF NOT EXISTS commands (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    processed_at TEXT,
+    result TEXT
+)
+"""
+
 SCHEMA = (
     GESTURES_TABLE,
     SENSOR_TABLE,
@@ -70,4 +83,5 @@ SCHEMA = (
     CUSTOM_GESTURES_TABLE,
     DRAWINGS_TABLE,
     EVENTS_LOG_TABLE,
+    COMMANDS_TABLE,
 )

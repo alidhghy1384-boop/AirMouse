@@ -20,6 +20,14 @@ def index():
     )
 
 
+@app.route("/shortcuts")
+def shortcut_panel():
+    """صفحه‌ی مستقل کنترل میانبرها با همان API فرمان‌های داشبورد."""
+    return render_template(
+        "shortcuts.html", refresh_ms=int(config.DASHBOARD_REFRESH * 1000)
+    )
+
+
 @app.route("/api/gestures")
 def gestures():
     log = GestureLog()

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirMouse | صفحه‌ی میانبرها</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #0f1626;
+    --panel: #161f33;
+    --line: #2b3954;
+    --text: #e8edf7;
+    --muted: #9aa8c0;
+    --teal: #43c6ac;
+    --amber: #f0b04a;
+    --rose: #f06a7d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--text);
+    font-family: Tahoma, "Segoe UI", sans-serif;
+    line-height: 1.7;
+  }
+  main { max-width: 1050px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--muted); }
+  a { color: var(--teal); }
+  .back { text-decoration: none; font-size: .9rem; }
+  .intro, .note { color: var(--muted); font-size: .9rem; }
+  .intro { max-width: 760px; }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px;
+    margin-top: 16px;
+  }
+  .command-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
+  .command-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+    min-height: 76px; padding: 12px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--ink); color: var(--text); cursor: pointer;
+    font: inherit; text-align: right;
+  }
+  .command-card:hover, .command-card:focus { border-color: var(--teal); outline: none; }
+  .command-card:disabled { opacity: .55; cursor: wait; }
+  .command-card b { font-size: 1rem; }
+  kbd {
+    direction: ltr; display: inline-block; color: var(--amber);
+    font-family: monospace; font-size: .82rem;
+  }
+  #commandStatus {
+    min-height: 1.8em; margin-top: 14px; color: var(--teal); font-size: .9rem;
+  }
+  #commandStatus.error { color: var(--rose); }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { padding: 9px; border-bottom: 1px solid var(--line); text-align: right; }
+  th { color: var(--muted); font-weight: normal; }
+  td:last-child { direction: ltr; text-align: left; }
+  .footer-note { margin-top: 16px; font-size: .82rem; }
+  @media (max-width: 540px) {
+    .command-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .command-card { min-height: 70px; padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>AirMouse | کنترل میانبرها</h1>
+    <a class="back" href="/">← بازگشت به داشبورد</a>
+  </header>
+
+  <p class="intro">
+    این صفحه برای استفاده بدون ژست دست طراحی شده است. برای اجرای دکمه‌ها،
+    <b>main.py</b> و <b>dashboard/app.py</b> هر دو باید در حال اجرا باشند.
+  </p>
+
+  <section>
+    <h2>میانبرهای کیبورد</h2>
+    <div class="command-grid">
+      <button type="button" class="command-card" data-action="copy"><b>کپی</b><kbd>Ctrl+Alt+C</kbd></button>
+      <button type="button" class="command-card" data-action="paste"><b>پیست</b><kbd>Ctrl+Alt+V</kbd></button>
+      <button type="button" class="command-card" data-action="cut"><b>کات</b><kbd>Ctrl+Alt+X</kbd></button>
+      <button type="button" class="command-card" data-action="undo"><b>واگرد</b><kbd>Ctrl+Alt+Z</kbd></button>
+      <button type="button" class="command-card" data-action="redo"><b>ازنو</b><kbd>Ctrl+Alt+Y</kbd></button>
+      <button type="button" class="command-card" data-action="save"><b>ذخیره</b><kbd>Ctrl+Alt+S</kbd></button>
+    </div>
+    <p class="note">دکمه‌های این بخش hotkey را به پنجره‌ی فعال ارسال می‌کنند. برای ارسال به یک برنامه‌ی دیگر، از ترکیب سراسری نشان‌داده‌شده استفاده کنید و همه‌ی کلیدها را رها نمایید.</p>
+  </section>
+
+  <section>
+    <h2>ماوس و تنظیمات</h2>
+    <div class="command-grid">
+      <button type="button" class="command-card" data-action="left_click"><b>کلیک چپ</b><kbd>mouse</kbd></button>
+      <button type="button" class="command-card" data-action="right_click"><b>کلیک راست</b><kbd>mouse</kbd></button>
+      <button type="button" class="command-card" data-action="double_click"><b>دابل‌کلیک</b><kbd>mouse</kbd></button>
+      <button type="button" class="command-card" data-action="calibration"><b>کالیبراسیون</b><kbd>start / cancel</kbd></button>
+      <button type="button" class="command-card" data-action="neon"><b>نشانگر نئونی</b><kbd>toggle</kbd></button>
+      <button type="button" class="command-card" data-action="air_draw"><b>نقاشی در هوا</b><kbd>toggle</kbd></button>
+      <button type="button" class="command-card" data-action="clear_draw"><b>پاک‌کردن نقاشی</b><kbd>clear</kbd></button>
+    </div>
+    <div id="commandStatus" role="status" aria-live="polite">وضعیت دستورها را بررسی می‌کنیم...</div>
+  </section>
+
+  <section>
+    <h2>راهنمای میانبرهای سراسری ویندوز</h2>
+    <table>
+      <thead><tr><th>ترکیب</th><th>عمل</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>Ctrl+Alt+C</kbd></td><td>کپی</td></tr>
+        <tr><td><kbd>Ctrl+Alt+V</kbd></td><td>پیست</td></tr>
+        <tr><td><kbd>Ctrl+Alt+X</kbd></td><td>کات</td></tr>
+        <tr><td><kbd>Ctrl+Alt+Z</kbd></td><td>واگرد</td></tr>
+        <tr><td><kbd>Ctrl+Alt+Y</kbd></td><td>ازنو</td></tr>
+        <tr><td><kbd>Ctrl+Alt+S</kbd></td><td>ذخیره</td></tr>
+      </tbody>
+    </table>
+    <p class="footer-note">این ترکیب‌ها به فوکوس پنجره‌ی OpenCV وابسته نیستند. برای غیرفعال کردن آن‌ها: <kbd>$env:AIRMOUSE_GLOBAL_SHORTCUTS="0"</kbd></p>
+  </section>
+</main>
+
+<script>
+  const LABELS = {
+    copy: "کپی", paste: "پیست", cut: "کات", undo: "واگرد", redo: "ازنو", save: "ذخیره",
+    left_click: "کلیک چپ", right_click: "کلیک راست", double_click: "دابل‌کلیک",
+    calibration: "کالیبراسیون", neon: "نشانگر نئونی", air_draw: "نقاشی در هوا",
+    clear_draw: "پاک‌کردن نقاشی"
+  };
+  const statusBox = document.getElementById("commandStatus");
+
+  function showStatus(message, isError) {
+    statusBox.textContent = message;
+    statusBox.classList.toggle("error", Boolean(isError));
+  }
+
+  function errorMessage(data, fallback) {
+    if (data && data.error === "commands are local-only") {
+      return "ارسال فرمان از این آدرس مجاز نیست؛ صفحه را از localhost روی همان کامپیوتر باز کنید.";
+    }
+    if (data && data.error === "command buttons are disabled") {
+      return "دکمه‌های فرمان در تنظیمات غیرفعال شده‌اند.";
+    }
+    return (data && data.error) || fallback;
+  }
+
+  async function sendCommand(action, button) {
+    button.disabled = true;
+    showStatus("در حال ارسال «" + (LABELS[action] || action) + "»...", false);
+    try {
+      const response = await fetch("/api/commands", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: action})
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(errorMessage(data, "ارسال دستور ناموفق بود"));
+      showStatus((LABELS[action] || action) + " در صف قرار گرفت؛ منتظر main.py بمانید.", false);
+      await loadLatestCommand();
+    } catch (error) {
+      showStatus(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function loadLatestCommand() {
+    if (statusBox.classList.contains("error")) return;
+    try {
+      const response = await fetch("/api/commands", {cache: "no-store"});
+      if (!response.ok) return;
+      const data = await response.json();
+      const latest = (data.items || [])[0];
+      if (!latest) return;
+      const label = LABELS[latest.action] || latest.action;
+      if (latest.status === "pending") {
+        showStatus("دستور «" + label + "» در انتظار اجرای main.py است.", false);
+      } else if (latest.status === "processing") {
+        showStatus("main.py در حال اجرای «" + label + "» است.", false);
+      } else if (latest.status === "done") {
+        showStatus("انجام شد: " + label, false);
+      } else if (latest.status === "failed") {
+        const detail = latest.result && latest.result.error ? " — " + latest.result.error : "";
+        showStatus("اجرا نشد: " + label + detail, true);
+      }
+    } catch (error) {
+      // قطع موقت API نباید صفحه و راهنما را از کار بیندازد.
+    }
+  }
+
+  document.querySelectorAll(".command-card").forEach(button => {
+    button.addEventListener("click", () => sendCommand(button.dataset.action, button));
+  });
+  loadLatestCommand();
+  setInterval(loadLatestCommand, {{ refresh_ms }});
+</script>
+</body>
+</html>

@@ -71,3 +71,18 @@ def test_dashboard_can_disable_command_endpoint(command_db, monkeypatch):
     monkeypatch.setattr(config, "DASHBOARD_COMMANDS_ENABLED", False)
     client = app.test_client()
     assert client.post("/api/commands", json={"action": "copy"}).status_code == 404
+
+
+def test_standalone_shortcut_page_and_dashboard_link(command_db, monkeypatch):
+    from dashboard.app import app
+
+    monkeypatch.setattr(config, "DB_PATH", command_db.path)
+    client = app.test_client()
+    response = client.get("/shortcuts")
+    assert response.status_code == 200
+    page = response.data
+    assert b'data-action="copy"' in page
+    assert b'data-action="air_draw"' in page
+    assert b"/api/commands" in page
+    assert b"Ctrl+Alt+C" in page
+    assert b'href="/shortcuts"' in client.get("/").data
